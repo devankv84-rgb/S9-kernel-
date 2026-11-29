@@ -34,7 +34,7 @@ jobs:
 
       - name: Install pmbootstrap via pip
         run: |
-          pip3 install --user pmbootstrap
+          pip3 install --user --break-system-packages pmbootstrap
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
       - name: Configure and initialize pmbootstrap
