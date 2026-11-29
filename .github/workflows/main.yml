@@ -1,4 +1,4 @@
-name: Build postmarketOS (Nura) for gtowifi
+name: Build postmarketOS for gtowifi
 
 on:
   workflow_dispatch:
@@ -34,32 +34,35 @@ jobs:
 
       - name: Install pmbootstrap from GitLab
         run: |
-          git clone --depth=1 https://nura.eco
+          git clone --depth=1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git pmbootstrap
           mkdir -p ~/.local/bin
-          ln -s "$PWD/pmbootstrap/pmbootstrap.py" ~/.local/bin/pmbootstrap
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          ln -sf "$PWD/pmbootstrap/pmbootstrap.py" ~/.local/bin/pmbootstrap
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Initialize and configure pmbootstrap
         run: |
           yes "" | pmbootstrap --shallow-initial-clone init || true
           pmbootstrap config channel edge
           pmbootstrap config device samsung-gtowifi
-          pmbootstrap config ui ${{ inputs.ui }}
+          pmbootstrap config ui "${{ inputs.ui }}"
           pmbootstrap config user user
           pmbootstrap status
 
       - name: Build Android recovery zip
         run: |
-          pmbootstrap install --android-recovery-zip --recovery-install-partition=${{ inputs.partition }} --password 147147
+          pmbootstrap install \
+            --android-recovery-zip \
+            --recovery-install-partition="${{ inputs.partition }}" \
+            --password 147147
 
       - name: Export images
         run: |
           mkdir -p export_out
-          pmbootstrap export export_out/
+          pmbootstrap export --no-symlinks export_out/
           ls -lh export_out/
 
       - name: Upload recovery zip artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pmos-samsung-gtowifi-${{ inputs.ui }}
+          name: pmos-samsung-gtowifi-${{ inputs.ui }}-${{ inputs.partition }}
           path: export_out/pmos-samsung-gtowifi.zip
