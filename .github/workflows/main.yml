@@ -34,28 +34,28 @@ jobs:
 
       - name: Install pmbootstrap from GitLab
         run: |
-          git clone --depth=1 https://gitlab.nura.eco/nura/pmbootstrap.git
+          git clone --depth=1 https://nura.eco
           mkdir -p ~/.local/bin
           ln -s "$PWD/pmbootstrap/pmbootstrap.py" ~/.local/bin/pmbootstrap
           echo "$HOME/.local/bin" >> $GITHUB_PATH
-          ~/.local/bin/pmbootstrap --version
 
-      - name: Configure and initialize pmbootstrap
+      - name: Initialize and configure pmbootstrap
         run: |
-          mkdir -p ~/.config
-          cat << 'EOF' > ~/.config/pmbootstrap.cfg
-          [pmbootstrap]
-          channel = edge
-          device = samsung-gtowifi
-          ui = ${{ inputs.ui }}
-          user = user
-          systemd = default
-          EOF
-          yes "" | pmbootstrap init
+          # Clone pmaports and create default v3 config
+          yes "" | pmbootstrap --shallow-initial-clone init || true
+          
+          # Explicitly set target device, channel, and UI via pmbootstrap config
+          pmbootstrap config channel edge
+          pmbootstrap config device samsung-gtowifi
+          pmbootstrap config ui ${{ inputs.ui }}
+          pmbootstrap config user user
+          
+          # Verify settings before building
+          pmbootstrap status
 
       - name: Build Android recovery zip
         run: |
-          pmbootstrap install --android-recovery-zip --recovery-install-partition=${{ inputs.partition }} --no-fde
+          pmbootstrap install --android-recovery-zip --recovery-install-partition=${{ inputs.partition }} --password 147147
 
       - name: Export images
         run: |
