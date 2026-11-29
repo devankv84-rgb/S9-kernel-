@@ -41,16 +41,11 @@ jobs:
 
       - name: Initialize and configure pmbootstrap
         run: |
-          # Clone pmaports and create default v3 config
           yes "" | pmbootstrap --shallow-initial-clone init || true
-          
-          # Explicitly set target device, channel, and UI via pmbootstrap config
           pmbootstrap config channel edge
           pmbootstrap config device samsung-gtowifi
           pmbootstrap config ui ${{ inputs.ui }}
           pmbootstrap config user user
-          
-          # Verify settings before building
           pmbootstrap status
 
       - name: Build Android recovery zip
