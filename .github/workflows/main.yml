@@ -1,4 +1,4 @@
-name: Build postmarketOS for gtowifi
+name: Build postmarketOS (Nura) for gtowifi
 
 on:
   workflow_dispatch:
@@ -27,23 +27,28 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Install dependencies
+      - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-pip git openssl multipath-tools
 
-      - name: Install pmbootstrap
+      - name: Install pmbootstrap via pip
         run: |
-          git clone --depth=1 https://postmarketos.org
-          pip3 install --user ./pmbootstrap
+          pip3 install --user pmbootstrap
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
-      - name: Initialize pmbootstrap
+      - name: Configure and initialize pmbootstrap
         run: |
-          # Answers: workdir, channel (edge), vendor (samsung), device (gtowifi), 
-          # username (user), provider, ui, extra packages, systemd (default), hostname, ssh keys, etc.
-          # Accepting defaults via Enter after setting vendor/device/UI
-          printf "\nedge\nsamsung\ngtowifi\nuser\n\n${{ inputs.ui }}\n\n\n\n\n\n\n\n" | pmbootstrap init
+          mkdir -p ~/.config
+          cat << 'EOF' > ~/.config/pmbootstrap.cfg
+          [pmbootstrap]
+          channel = edge
+          device = samsung-gtowifi
+          ui = ${{ inputs.ui }}
+          user = user
+          systemd = default
+          EOF
+          yes "" | pmbootstrap init
 
       - name: Build Android recovery zip
         run: |
