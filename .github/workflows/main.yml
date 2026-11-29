@@ -30,12 +30,15 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip git openssl multipath-tools
+          sudo apt-get install -y python3 git openssl multipath-tools
 
-      - name: Install pmbootstrap via pip
+      - name: Install pmbootstrap from GitLab
         run: |
-          pip3 install --user --break-system-packages pmbootstrap
+          git clone --depth=1 https://gitlab.nura.eco/nura/pmbootstrap.git
+          mkdir -p ~/.local/bin
+          ln -s "$PWD/pmbootstrap/pmbootstrap.py" ~/.local/bin/pmbootstrap
           echo "$HOME/.local/bin" >> $GITHUB_PATH
+          ~/.local/bin/pmbootstrap --version
 
       - name: Configure and initialize pmbootstrap
         run: |
