@@ -1,65 +1,123 @@
-name: Build postmarketOS TWRP Zip & Raw Images (gtowifi)
+name: Build Exynos 9810 Kernel (Clang 12.0.5)
 
 on:
   workflow_dispatch:
     inputs:
-      ui:
-        description: 'User Interface (phosh, plasma-mobile, xfce4, console)'
+      branch:
+        description: "Kernel source branch"
         required: true
-        default: 'xfce4'
-      password:
-        description: 'Default user password'
+        default: "lineage-20"
+      defconfig:
+        description: "Target defconfig"
         required: true
-        default: '147147'
+        default: "exynos9810-star2lte_defconfig"
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Maximize free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
-          df -h
+    name: Cross-Compile ARM64 Kernel
+    runs-on: ubuntu-22.04
 
-      - name: Install dependencies and pmbootstrap
+    env:
+      ARCH: arm64
+      SUBARCH: arm64
+      KBUILD_BUILD_USER: builder
+      KBUILD_BUILD_HOST: github-actions
+
+    steps:
+      - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip pipx git openssl qemu-user qemu-user-binfmt binfmt-support
-          pipx install pmbootstrap
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex git libssl-dev \
+            libelf-dev lz4 python3 python-is-python3 zip unzip wget
 
-      - name: Clone nura/pmaports
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: LineageOS/android_kernel_samsung_exynos9810
+          ref: ${{ inputs.branch }}
+          path: kernel
+          fetch-depth: 1
+
+      - name: Checkout AnyKernel3
+        uses: actions/checkout@v4
+        with:
+          repository: osm0sis/AnyKernel3
+          path: anykernel3
+          fetch-depth: 1
+
+      - name: Download Clang 12.0.5 (r416183b) and AOSP binutils/GCC
         run: |
-          mkdir -p ~/.local/var/pmbootstrap/cache_git
-          git clone --depth 1 https://gitlab.com ~/.local/var/pmbootstrap/cache_git/pmaports
+          mkdir -p "$GITHUB_WORKSPACE/toolchains/clang-12.0.5"
+          mkdir -p "$GITHUB_WORKSPACE/toolchains/gcc64"
+          mkdir -p "$GITHUB_WORKSPACE/toolchains/gcc32"
 
-      - name: Configure pmbootstrap
+          # AOSP Clang 12.0.5 corresponds to clang-r416183b
+          wget -q --show-progress \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master/clang-r416183b.tar.gz" \
+            -O clang-r416183b.tar.gz
+          tar -xzf clang-r416183b.tar.gz -C "$GITHUB_WORKSPACE/toolchains/clang-12.0.5"
+          rm -f clang-r416183b.tar.gz
+
+          # AOSP GCC 4.9 / binutils for arm64 and arm32 VDSO
+          git clone --depth=1 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 \
+            "$GITHUB_WORKSPACE/toolchains/gcc64"
+          git clone --depth=1 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9 \
+            "$GITHUB_WORKSPACE/toolchains/gcc32"
+
+      - name: Configure ccache
+        uses: hendrikmuessig/gha-ccache@v1
+        with:
+          key: exynos9810-clang-12.0.5-${{ inputs.defconfig }}
+          max-size: 2G
+
+      - name: Build kernel
+        working-directory: kernel
         run: |
-          mkdir -p ~/.config
-          cat <<EOF > ~/.config/pmbootstrap.cfg
-          [pmbootstrap]
-          aports = $HOME/.local/var/pmbootstrap/cache_git/pmaports
-          device = samsung-gtowifi
-          ui = ${{ github.event.inputs.ui }}
-          user = user
-          work = $HOME/.local/var/pmbootstrap
-          build_pkgs_on_install = True
-          EOF
+          CLANG_BIN="$GITHUB_WORKSPACE/toolchains/clang-12.0.5/bin"
+          GCC64_BIN="$GITHUB_WORKSPACE/toolchains/gcc64/bin"
+          GCC32_BIN="$GITHUB_WORKSPACE/toolchains/gcc32/bin"
 
-      - name: Build recovery zip and raw images
+          export PATH="ccache:$CLANG_BIN:$GCC64_BIN:$GCC32_BIN:$PATH"
+          export CROSS_COMPILE="aarch64-linux-android-"
+          export CROSS_COMPILE_ARM32="arm-linux-androideabi-"
+          export CC="clang"
+          export CLANG_TRIPLE="aarch64-linux-gnu-"
+
+          make O=out "${{ inputs.defconfig }}"
+
+          make -j"$(nproc)" O=out \
+            CC="clang" \
+            CROSS_COMPILE="aarch64-linux-android-" \
+            CROSS_COMPILE_ARM32="arm-linux-androideabi-" \
+            CLANG_TRIPLE="aarch64-linux-gnu-" \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip
+
+      - name: Package AnyKernel3 flashable zip
         run: |
-          yes "${{ github.event.inputs.password }}" | pmbootstrap install --android-recovery-zip
+          IMAGE_PATH="kernel/out/arch/arm64/boot/Image"
+          if [ ! -f "$IMAGE_PATH" ]; then
+            echo "Kernel image not found at $IMAGE_PATH"
+            exit 1
+          fi
 
-      - name: Export images and dereference symlinks
-        run: |
-          pmbootstrap export
-          mkdir -p ~/pmos-release
-          cp -L /tmp/postmarketOS-export/* ~/pmos-release/
-          ls -lh ~/pmos-release/
+          cp "$IMAGE_PATH" anykernel3/Image
+          cd anykernel3
+          zip -r9 "../exynos9810-${{ inputs.defconfig }}-clang12.0.5.zip" . -x ".git*" -x "README.md"
 
-      - name: Upload TWRP Zip & Raw Images Artifact
+      - name: Upload flashable zip artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pmos-samsung-gtowifi-${{ github.event.inputs.ui }}
-          path: ~/pmos-release/*
-          if-no-files-found: error
+          name: kernel-flashable-zip
+          path: exynos9810-${{ inputs.defconfig }}-clang12.0.5.zip
+          retention-days: 14
