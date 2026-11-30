@@ -70,11 +70,20 @@ jobs:
             https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9 \
             "$GITHUB_WORKSPACE/toolchains/gcc32"
 
-      - name: Configure ccache
-        uses: hendrikmuessig/gha-ccache@v1
+      - name: Cache ccache directory
+        uses: actions/cache@v4
         with:
-          key: exynos9810-clang-12.0.5-${{ inputs.defconfig }}
-          max-size: 2G
+          path: ~/.cache/ccache
+          key: exynos9810-clang-12.0.5-${{ inputs.defconfig }}-${{ github.run_id }}
+          restore-keys: |
+            exynos9810-clang-12.0.5-${{ inputs.defconfig }}-
+            exynos9810-clang-12.0.5-
+
+      - name: Configure ccache limit
+        run: |
+          mkdir -p ~/.cache/ccache
+          ccache -M 2G
+          ccache -z
 
       - name: Build kernel
         working-directory: kernel
@@ -83,7 +92,8 @@ jobs:
           GCC64_BIN="$GITHUB_WORKSPACE/toolchains/gcc64/bin"
           GCC32_BIN="$GITHUB_WORKSPACE/toolchains/gcc32/bin"
 
-          export PATH="ccache:$CLANG_BIN:$GCC64_BIN:$GCC32_BIN:$PATH"
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          export PATH="/usr/lib/ccache:$CLANG_BIN:$GCC64_BIN:$GCC32_BIN:$PATH"
           export CROSS_COMPILE="aarch64-linux-android-"
           export CROSS_COMPILE_ARM32="arm-linux-androideabi-"
           export CC="clang"
