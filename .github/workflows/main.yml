@@ -24,8 +24,8 @@ jobs:
       - name: Install dependencies and pmbootstrap
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip git openssl qemu-user-static binfmt-support
-          pip3 install --user pmbootstrap
+          sudo apt-get install -y python3-pip pipx git openssl qemu-user qemu-user-binfmt binfmt-support
+          pipx install pmbootstrap
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
       - name: Clone nura/pmaports
