@@ -43,10 +43,11 @@ jobs:
             git bc bison flex libssl-dev make libc6-dev libncurses5-dev \
             build-essential libelf-dev dwarves python3 ccache zip unzip
 
-      - name: Patch strict-prototypes in gpex_clock.c if present
+      - name: Fix strict-prototypes cleanly in gpex_clock.c
         working-directory: kernel
         run: |
           if [ -f drivers/gpu/arm/exynos/frontend/gpex_clock.c ]; then
+            sed -i 's/gpex_clock_update_config_data_from_dt(void);/gpex_clock_update_config_data_from_dt();/g' drivers/gpu/arm/exynos/frontend/gpex_clock.c
             sed -i 's/gpex_clock_update_config_data_from_dt()/gpex_clock_update_config_data_from_dt(void)/g' drivers/gpu/arm/exynos/frontend/gpex_clock.c
           fi
 
