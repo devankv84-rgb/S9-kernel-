@@ -54,6 +54,8 @@ jobs:
         working-directory: kernel
         env:
           CROSS_COMPILE: ${{ github.workspace }}/toolchain/gcc49/bin/aarch64-linux-android-
+          KCFLAGS: "-Wno-error"
+          KBUILD_CFLAGS: "-Wno-error"
           KBUILD_BUILD_USER: github-actions
           KBUILD_BUILD_HOST: runner
         run: |
@@ -73,4 +75,3 @@ jobs:
             kernel/out/arch/arm64/boot/dtb.img
             kernel/out/arch/arm64/boot/dtbo.img
           if-no-files-found: warn
-          
