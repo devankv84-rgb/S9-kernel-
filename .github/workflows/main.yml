@@ -15,7 +15,7 @@ env:
   ARCH: arm64
   SUBARCH: arm64
   CROSS_COMPILE: aarch64-linux-gnu-
-  DEFCONFIG: Exynos9810-star2lte_defconfig
+  DEFCONFIG: exynos9810-star2lte_defconfig
 
 jobs:
   build:
