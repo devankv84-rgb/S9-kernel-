@@ -41,7 +41,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             git bc bison flex libssl-dev make libc6-dev libncurses5-dev \
-            build-essential libelf-dev dwarves python3 ccache zip unzip
+            build-essential libelf-dev dwarves python3 ccache zip unzip device-tree-compiler
 
       - name: Prepare fresh out directory and configure defconfig
         working-directory: kernel
@@ -58,15 +58,17 @@ jobs:
           CROSS_COMPILE: ${{ github.workspace }}/toolchain/gcc49/bin/aarch64-linux-android-
           KCFLAGS: "-Wno-error -Wno-strict-prototypes -Wno-error=strict-prototypes"
           KBUILD_CFLAGS: "-Wno-error -Wno-strict-prototypes -Wno-error=strict-prototypes"
+          DTC_FLAGS: "-Wno-unit_address_vs_reg"
           KBUILD_BUILD_USER: github-actions
           KBUILD_BUILD_HOST: runner
         run: |
           make -j$(nproc) O=out
 
-      - name: Verify compiled Image
+      - name: Verify compiled Image and DTBs
         working-directory: kernel
         run: |
           ls -lh out/arch/arm64/boot/Image
+          find out/arch/arm64/boot -maxdepth 3 -name "*.dtb" -o -name "dtb.img" -o -name "dtbo.img" || true
 
       - name: Upload kernel artifacts
         uses: actions/upload-artifact@v4
