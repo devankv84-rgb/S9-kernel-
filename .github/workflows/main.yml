@@ -43,6 +43,13 @@ jobs:
             git bc bison flex libssl-dev make libc6-dev libncurses5-dev \
             build-essential libelf-dev dwarves python3 ccache zip unzip
 
+      - name: Patch strict-prototypes in gpex_clock.c if present
+        working-directory: kernel
+        run: |
+          if [ -f drivers/gpu/arm/exynos/frontend/gpex_clock.c ]; then
+            sed -i 's/gpex_clock_update_config_data_from_dt()/gpex_clock_update_config_data_from_dt(void)/g' drivers/gpu/arm/exynos/frontend/gpex_clock.c
+          fi
+
       - name: Configure kernel with GCC 4.9
         working-directory: kernel
         env:
@@ -54,8 +61,8 @@ jobs:
         working-directory: kernel
         env:
           CROSS_COMPILE: ${{ github.workspace }}/toolchain/gcc49/bin/aarch64-linux-android-
-          KCFLAGS: "-Wno-error"
-          KBUILD_CFLAGS: "-Wno-error"
+          KCFLAGS: "-Wno-error -Wno-error=strict-prototypes"
+          KBUILD_CFLAGS: "-Wno-error -Wno-error=strict-prototypes"
           KBUILD_BUILD_USER: github-actions
           KBUILD_BUILD_HOST: runner
         run: |
