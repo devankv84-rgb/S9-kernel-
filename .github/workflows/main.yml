@@ -8,7 +8,7 @@ on:
         required: true
         default: 'xfce4'
       channel:
-        description: 'pmOS Channel (edge or v24.12)'
+        description: 'pmOS Channel (v24.12, v24.06, or edge)'
         required: true
         default: 'v24.12'
 
@@ -24,29 +24,22 @@ jobs:
       - name: Install pmbootstrap and dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip git openssl qemu-user-static binfmt-support
-          pip3 install --user pmbootstrap
+          sudo apt-get install -y python3-pip pipx git openssl qemu-user-binfmt binfmt-support
+          pipx install pmbootstrap
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
-      - name: Initialize and build pmOS image
+      - name: Configure and build pmOS image
         run: |
-          mkdir -p ~/.local/var/pmbootstrap /tmp/pmos-export
-          
-          # Configure pmbootstrap non-interactively
-          pmbootstrap -y init --details-to-stdout <<EOF
-          $HOME/.local/var/pmbootstrap
-          ${{ github.event.inputs.channel }}
-          samsung
-          gtowifi
-          user
-          ${{ github.event.inputs.ui }}
-          y
-          y
-          n
-          
-          
-          y
-          EOF
+          mkdir -p "$HOME/.local/var/pmbootstrap" /tmp/pmos-export
+
+          # Set configuration directly so prompt order changes never break the build
+          pmbootstrap config work "$HOME/.local/var/pmbootstrap"
+          pmbootstrap config user user
+          pmbootstrap config ui "${{ github.event.inputs.ui }}"
+          pmbootstrap config jobs "$(nproc)"
+
+          # Initialize pmaports and select samsung-gtowifi
+          printf "%s\nsamsung\ngtowifi\n\n\n\n" "${{ github.event.inputs.channel }}" | pmbootstrap -y init --details-to-stdout
 
           # Build rootfs and boot.img (default password: 147147)
           pmbootstrap --details-to-stdout install --password 147147
@@ -56,7 +49,7 @@ jobs:
         run: |
           cd /tmp/pmos-export
           # Dereference symlinks so actual .img files are archived
-          tar -chzf ~/pmos-gtowifi-images.tar.gz boot.img samsung-gtowifi.img
+          tar -chzf "$HOME/pmos-gtowifi-images.tar.gz" boot.img samsung-gtowifi.img
 
       - name: Upload flashable images
         uses: actions/upload-artifact@v4
