@@ -8,13 +8,18 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Install Build Dependencies
+      - name: Install Build Dependencies & Python 2.7
         run: |
+          sudo apt-get update
+          sudo apt-get install -y software-properties-common
+          sudo add-apt-repository -y universe
           sudo apt-get update
           sudo apt-get install -y \
             build-essential bc bison flex libssl-dev libelf-dev \
-            libncurses-dev git cpio python3 device-tree-compiler \
+            libncurses-dev git cpio python3 python2.7 device-tree-compiler \
             lz4 unzip rsync curl
+          sudo ln -sf /usr/bin/python2.7 /usr/local/bin/python
+          python --version
 
       - name: Download & Extract Stock Kernel Source
         run: |
@@ -26,6 +31,7 @@ jobs:
             rm -f src/Kernel.tar.gz
           fi
           rm -f SM-G965F_QQ_Opensource.zip
+          chmod -R u+rwX src
           ls -la src/
 
       - name: Download GCC 4.9 Toolchain
@@ -51,27 +57,6 @@ jobs:
           ./scripts/config --file out/.config -d SECURITY_DSMS
           ./scripts/config --file out/.config -d DM_VERITY
           make O=out olddefconfig
-
-      - name: Fix Python 2 Syntax in RKP_CFP Scripts
-        run: |
-          chmod -R u+rwX src
-          cd src
-          python3 - <<'EOF'
-          from pathlib import Path
-          import re
-
-          for py_file in Path("scripts/rkp_cfp").rglob("*.py"):
-              text = py_file.read_text(encoding="utf-8", errors="ignore")
-              new_text = re.sub(
-                  r'^(\s*)print\s+(?!\()(.*)$',
-                  r'\1print(\2)',
-                  text,
-                  flags=re.MULTILINE,
-              )
-              if new_text != text:
-                  py_file.write_text(new_text, encoding="utf-8")
-                  print(f"Updated {py_file}")
-          EOF
 
       - name: Compile Kernel
         run: |
