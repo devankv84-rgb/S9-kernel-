@@ -17,7 +17,7 @@ jobs:
           sudo apt-get install -y \
             build-essential bc bison flex libssl-dev libelf-dev \
             libncurses-dev git cpio python3 python2.7 device-tree-compiler \
-            lz4 unzip rsync curl
+            lz4 unzip zip rsync curl patch
           sudo ln -sf /usr/bin/python2.7 /usr/local/bin/python
           python --version
 
@@ -34,11 +34,39 @@ jobs:
           chmod -R u+rwX src
           ls -la src/
 
+      - name: Add DJY_88XXAU Driver to Kernel Tree
+        run: |
+          git clone --depth=1 https://github.com/johanlike/DJY_88XXAU_For_4.4__4.9_4.14_4.19_Android_Kernel_Patch.git src/drivers/net/wireless/rtl88xxau
+          rm -rf src/drivers/net/wireless/rtl88xxau/.git
+          chmod -R u+rwX src/drivers/net/wireless/rtl88xxau
+          grep -E "^(config |menuconfig )" src/drivers/net/wireless/rtl88xxau/Kconfig || true
+
+      - name: Apply Kali NetHunter 4.09 Patches
+        run: |
+          git clone --depth=1 https://gitlab.com/kalilinux/nethunter/build-scripts/kali-nethunter-kernel.git nh-builder
+          cd src
+          for p in ../nh-builder/patches/4.09/*.patch; do
+            case "$(basename "$p")" in
+              *88xxau*|*8812au*)
+                echo "Skipping $p (using DJY_88XXAU instead)"
+                continue
+                ;;
+            esac
+            echo "Applying $p..."
+            if git apply --check "$p" 2>/dev/null; then
+              git apply "$p"
+            else
+              patch -p1 --forward --reject < "$p" || true
+            fi
+          done
+          echo "Checking for any rejected hunks (.rej):"
+          find . -name "*.rej" -print || true
+
       - name: Download GCC 4.9 Toolchain
         run: |
           git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git toolchain
 
-      - name: Configure Kernel (exynos9810-star2lte_defconfig)
+      - name: Configure Kernel (star2lte + Built-In 88XXAU + NetHunter)
         run: |
           cd src
           export ARCH=arm64
@@ -56,7 +84,31 @@ jobs:
           ./scripts/config --file out/.config -d TIMA
           ./scripts/config --file out/.config -d SECURITY_DSMS
           ./scripts/config --file out/.config -d DM_VERITY
+
+          # Enable DJY_88XXAU built-in
+          SYM=$(sed -n 's/^config \([A-Za-z0-9_]*\).*/\1/p' drivers/net/wireless/rtl88xxau/Kconfig | head -n1)
+          echo "Detected Kconfig symbol: $SYM"
+          if [ -n "$SYM" ]; then
+            if ! grep -q "rtl88xxau/Kconfig" drivers/net/wireless/Kconfig; then
+              echo 'source "drivers/net/wireless/rtl88xxau/Kconfig"' >> drivers/net/wireless/Kconfig
+            fi
+            if ! grep -q "rtl88xxau" drivers/net/wireless/Makefile; then
+              echo "obj-\$(CONFIG_${SYM}) += rtl88xxau/" >> drivers/net/wireless/Makefile
+            fi
+            ./scripts/config --file out/.config -e "$SYM"
+          fi
+
+          # Enable NetHunter wireless / USB gadget / Bluetooth HID options
+          ./scripts/config --file out/.config -e MAC80211
+          ./scripts/config --file out/.config -e CFG80211
+          ./scripts/config --file out/.config -e USB_CONFIGFS
+          ./scripts/config --file out/.config -e USB_CONFIGFS_F_HID
+          ./scripts/config --file out/.config -e USB_CONFIGFS_RNDIS
+          ./scripts/config --file out/.config -e USB_CONFIGFS_MASS_STORAGE
+          ./scripts/config --file out/.config -e BT_HIDP
+
           make O=out olddefconfig
+          grep -E "CONFIG_(${SYM}|MAC80211|USB_CONFIGFS_F_HID|BT_HIDP)=" out/.config || true
 
       - name: Compile Kernel
         run: |
@@ -69,15 +121,57 @@ jobs:
 
           make -j$(nproc) O=out HOSTCFLAGS="-fcommon" KCFLAGS="-Wno-error"
 
-      - name: Verify Build Output
+      - name: Package Flashable AnyKernel3 ZIP for star2lte
         run: |
-          ls -lh src/out/arch/arm64/boot/Image
+          test -f src/out/arch/arm64/boot/Image
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel3
+          rm -rf anykernel3/.git
 
-      - name: Upload Kernel Image Artifact
+          # Configure AnyKernel3 header for star2lte (Galaxy S9+ Exynos 9810)
+          cat <<'EOF' > anykernel3/anykernel.sh
+          properties() { '
+          kernel.string=Stock SM-G965F Android 10 (star2lte) + NetHunter + DJY_88XXAU
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=star2lte
+          device.name2=SM-G965F
+          device.name3=SM-G965FD
+          device.name4=SM-G965N
+          device.name5=
+          supported.versions=10
+          supported.patchlevels=
+          '; }
+
+          block=/dev/block/platform/11120000.ufs/by-name/BOOT;
+          is_slot_device=0;
+          ramdisk_compression=auto;
+
+          . tools/ak3-core.sh;
+
+          dump_boot;
+          write_boot;
+          EOF
+
+          cp src/out/arch/arm64/boot/Image anykernel3/Image
+          if [ -f src/out/arch/arm64/boot/dtb.img ]; then
+            cp src/out/arch/arm64/boot/dtb.img anykernel3/dtb.img
+          fi
+
+          cd anykernel3
+          zip -r9 "../AnyKernel3-star2lte-stock-android10.zip" . -x "*.DS_Store"
+          cd ..
+          ls -lh AnyKernel3-star2lte-stock-android10.zip
+          unzip -l AnyKernel3-star2lte-stock-android10.zip
+
+      - name: Upload AnyKernel3 ZIP & Kernel Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: star2lte-stock-android10-kernel
+          name: star2lte-anykernel3-flashable
           path: |
+            AnyKernel3-star2lte-stock-android10.zip
             src/out/arch/arm64/boot/Image
             src/out/arch/arm64/boot/dtb.img
           if-no-files-found: warn
