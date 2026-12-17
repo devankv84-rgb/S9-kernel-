@@ -1,59 +1,78 @@
-name: Build postmarketOS for samsung-gtowifi
+name: Build Stock SM-G965F (Android 10) Kernel
 
 on:
   workflow_dispatch:
-    inputs:
-      ui:
-        description: 'User Interface (e.g., xfce4, sxmo-de-dwm, none)'
-        required: true
-        default: 'xfce4'
-      channel:
-        description: 'pmOS Channel (v24.12, v24.06, or edge)'
-        required: true
-        default: 'v24.12'
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Free up disk space on runner
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h
+    runs-on: ubuntu-22.04
 
-      - name: Install pmbootstrap and dependencies
+    steps:
+      - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip pipx git openssl qemu-user-binfmt binfmt-support
-          pipx install pmbootstrap
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          sudo apt-get install -y \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            libncurses-dev git cpio python3 device-tree-compiler \
+            lz4 unzip rsync curl
 
-      - name: Configure and build pmOS image
+      - name: Download & Extract Stock Kernel Source
         run: |
-          mkdir -p "$HOME/.local/var/pmbootstrap" /tmp/pmos-export
+          mkdir -p src
+          curl -fSL "https://github.com/devankv84-rgb/S9-kernel-/releases/download/V1/SM-G965F_QQ_Opensource.zip" -o SM-G965F_QQ_Opensource.zip
+          unzip -o SM-G965F_QQ_Opensource.zip -d src/
+          if [ -f src/Kernel.tar.gz ]; then
+            tar -xzf src/Kernel.tar.gz -C src/
+            rm -f src/Kernel.tar.gz
+          fi
+          rm -f SM-G965F_QQ_Opensource.zip
+          ls -la src/
 
-          # Set configuration directly so prompt order changes never break the build
-          pmbootstrap config work "$HOME/.local/var/pmbootstrap"
-          pmbootstrap config user user
-          pmbootstrap config ui "${{ github.event.inputs.ui }}"
-          pmbootstrap config jobs "$(nproc)"
-
-          # Initialize pmaports and select samsung-gtowifi
-          printf "%s\nsamsung\ngtowifi\n\n\n\n" "${{ github.event.inputs.channel }}" | pmbootstrap -y init --details-to-stdout
-
-          # Build rootfs and boot.img (default password: 147147)
-          pmbootstrap --details-to-stdout install --password 147147
-          pmbootstrap export /tmp/pmos-export
-
-      - name: Compress exported files
+      - name: Download GCC 4.9 Toolchain
         run: |
-          cd /tmp/pmos-export
-          # Dereference symlinks so actual .img files are archived
-          tar -chzf "$HOME/pmos-gtowifi-images.tar.gz" boot.img samsung-gtowifi.img
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git toolchain
 
-      - name: Upload flashable images
+      - name: Configure Kernel (exynos9810-star2lte_defconfig)
+        run: |
+          cd src
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export PLATFORM_VERSION=10
+          export ANDROID_MAJOR_VERSION=q
+          export CROSS_COMPILE=${{ github.workspace }}/toolchain/bin/aarch64-linux-android-
+
+          make O=out exynos9810-star2lte_defconfig
+
+          # Disable Samsung security checks if you are rooting with Magisk
+          ./scripts/config --file out/.config -d SECURITY_DEFEX
+          ./scripts/config --file out/.config -d UH
+          ./scripts/config --file out/.config -d UH_RKP
+          ./scripts/config --file out/.config -d TIMA
+          ./scripts/config --file out/.config -d SECURITY_DSMS
+          ./scripts/config --file out/.config -d DM_VERITY
+          make O=out olddefconfig
+
+      - name: Compile Kernel
+        run: |
+          cd src
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export PLATFORM_VERSION=10
+          export ANDROID_MAJOR_VERSION=q
+          export CROSS_COMPILE=${{ github.workspace }}/toolchain/bin/aarch64-linux-android-
+
+          make -j$(nproc) O=out HOSTCFLAGS="-fcommon" KCFLAGS="-Wno-error"
+
+      - name: Verify Build Output
+        run: |
+          ls -lh src/out/arch/arm64/boot/Image
+
+      - name: Upload Kernel Image Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pmos-samsung-gtowifi
-          path: ~/pmos-gtowifi-images.tar.gz
-          retention-days: 5
+          name: star2lte-stock-android10-kernel
+          path: |
+            src/out/arch/arm64/boot/Image
+            src/out/arch/arm64/boot/dtb.img
+          if-no-files-found: warn
+          
