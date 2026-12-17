@@ -54,6 +54,7 @@ jobs:
 
       - name: Fix Python 2 Syntax in RKP_CFP Scripts
         run: |
+          chmod -R u+rwX src
           cd src
           python3 - <<'EOF'
           from pathlib import Path
